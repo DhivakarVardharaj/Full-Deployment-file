@@ -1,0 +1,102 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        REGISTRY = 'harbor.example.com'
+        IMAGE_NAME = 'library/assessment-app'
+        SONARQUBE = 'SonarQube'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Detect Application') {
+            steps {
+                script {
+                    env.APP_TYPE = sh(
+                        script: 'bash scripts/detect-app.sh app',
+                        returnStdout: true
+                    ).trim()
+
+                    echo "Detected: ${env.APP_TYPE}"
+
+                    env.DOCKERFILE = "docker/${env.APP_TYPE}/Dockerfile"
+                }
+            }
+        }
+
+        stage('Build and Test') {
+            steps {
+                sh 'bash scripts/build-test.sh app'
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv("${SONARQUBE}") {
+                    sh 'sonar-scanner'
+                }
+            }
+        }
+
+        stage('Build Image') {
+            when {
+                branch 'main'
+            }
+            steps {
+                script {
+                    env.IMAGE_TAG =
+                        "${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER}"
+                }
+
+                sh '''
+                    docker build \
+                      -f "$DOCKERFILE" \
+                      -t "$IMAGE_TAG" .
+                '''
+            }
+        }
+
+        stage('Push to Harbor') {
+            when {
+                branch 'main'
+            }
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'harbor-credentials',
+                        usernameVariable: 'HARBOR_USER',
+                        passwordVariable: 'HARBOR_PASSWORD'
+                    )
+                ]) {
+                    sh '''
+                        echo "$HARBOR_PASSWORD" |
+                          docker login "$REGISTRY" \
+                          -u "$HARBOR_USER" --password-stdin
+
+                        docker push "$IMAGE_TAG"
+                        docker logout "$REGISTRY"
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline completed successfully.'
+        }
+        failure {
+            echo 'Pipeline failed. Check console output.'
+        }
+    }
+}

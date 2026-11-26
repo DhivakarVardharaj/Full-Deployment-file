@@ -1,0 +1,36 @@
+replicaCount: 2
+
+image:
+  repository: harbor.example.com/library/assessment-app
+  tag: "v1"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+containerPort: 8000
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+health:
+  enabled: true
+  path: /health
+
+environment:
+  APP_ENV: production
+  LOG_LEVEL: INFO
+
+ingress:
+  enabled: false
+  className: nginx
+  host: app.example.com
+  path: /
